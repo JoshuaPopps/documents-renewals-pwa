@@ -131,7 +131,51 @@ function statusText(doc, today) {
 /* Store                                                               */
 /* ------------------------------------------------------------------ */
 function emptyStore() {
-  return { version: VERSION, documents: [] };
+  return { version: VERSION, documents: [], next_id: 1 };
+}
+
+/* Corrupt-store quarantine: when the saved value cannot be parsed or
+ * validated, keep the raw bytes under "<key>.corrupt" (with a timestamp
+ * suffix if a different quarantine already exists) instead of silently
+ * wiping them. The next save writes only STORAGE_KEY, so it can never
+ * destroy the quarantine. Returns the quarantine key, or null. */
+function quarantineCorruptValue(storage, key, raw) {
+  if (!storage || raw === null || raw === undefined) return null;
+  var qkey = key + '.corrupt';
+  try {
+    var existing = storage.getItem(qkey);
+    if (existing !== null && existing !== raw) {
+      var stamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+      var base = qkey + '.' + stamp;
+      qkey = base;
+      var n = 2;
+      while (true) {
+        var cur = storage.getItem(qkey);
+        if (cur === null || cur === raw) break;
+        qkey = base + '-' + n;
+        n++;
+      }
+    }
+    if (storage.getItem(qkey) !== raw) storage.setItem(qkey, raw);
+    return qkey;
+  } catch (e) { return null; }
+}
+
+/* Load the saved store from a storage adapter. On any parse or
+ * validation failure the raw value is quarantined (above) and an
+ * empty store is returned with the error, so the caller can warn —
+ * the corrupt bytes are never silently overwritten. */
+function loadStoreFrom(storage) {
+  var raw = null;
+  try {
+    raw = storage.getItem(STORAGE_KEY);
+    if (!raw) return { store: emptyStore(), corruptKey: null, error: null };
+    return { store: validateImport(JSON.parse(raw)), corruptKey: null, error: null };
+  } catch (e) {
+    return { store: emptyStore(),
+             corruptKey: quarantineCorruptValue(storage, STORAGE_KEY, raw),
+             error: e };
+  }
 }
 
 /* A document, validated. Throws with a plain message on bad input.
@@ -172,21 +216,27 @@ function validateDocFields(p) {
   };
 }
 
-/* Ids mint as d1, d2, ... — highest suffix in use + 1, the same rule
- * as the bike log. Delete the highest and the next mint reuses it;
- * delete the lowest and the next mint is highest + 1. */
+/* Ids mint as d1, d2, ... from the persisted next_id counter (see
+ * emptyStore): deleting the highest document never reuses its id. */
 function nextDocId(store) {
   var max = 0;
   store.documents.forEach(function (d) {
     var m = /^d(\d+)$/.exec(d.id || '');
     if (m && +m[1] > max) max = +m[1];
   });
-  return 'd' + (max + 1);
+  /* Monotonic: the persisted next_id counter never goes backward,
+   * so deleting the highest record does not reuse its id. Stores
+   * saved before the counter existed fall back to highest + 1. */
+  var counter = (typeof store.next_id === 'number' && isFinite(store.next_id) &&
+                 Math.floor(store.next_id) === store.next_id && store.next_id > 0)
+    ? store.next_id : 1;
+  return 'd' + Math.max(max + 1, counter);
 }
 
 function addDoc(store, fields) {
   var doc = validateDocFields(fields);
   doc.id = nextDocId(store);
+  store.next_id = Number(doc.id.slice(1)) + 1;
   store.documents.push(doc);
   return doc;
 }
@@ -343,8 +393,14 @@ function validateImport(data) {
   data.documents.forEach(function (raw) {
     var doc = validateDocFields(raw);
     doc.id = nextDocId(store);
+    store.next_id = Number(doc.id.slice(1)) + 1;
     store.documents.push(doc);
   });
+  /* A full backup carries its id counter; keep it so ids minted
+   * before the backup are never reused after a restore. */
+  if (typeof data.next_id === 'number' && isFinite(data.next_id) &&
+      Math.floor(data.next_id) === data.next_id && data.next_id > store.next_id)
+    store.next_id = data.next_id;
   return store;
 }
 
@@ -357,7 +413,7 @@ function bikeDocsExport(store, bikeKey, today) {
     exported: today,
     stats: docStats(store, bikeKey, today),
     documents: docs.map(function (d) {
-      return { id: d.id, name: d.name, type: d.type, expiry_date: d.expiry_date,
+      return { id: d.id, bike_key: d.bike_key, name: d.name, type: d.type, expiry_date: d.expiry_date,
                renewal_cost: d.renewal_cost, status: docStatus(d, today).status,
                status_text: statusText(d, today), notes: d.notes || '' };
     })
@@ -461,14 +517,37 @@ if (typeof document !== 'undefined') {
   var store = emptyStore();
   var editingId = null;
 
+  var corruptWarning = null;
+  var quotaWarned = false;
   function loadStore() {
-    try {
-      var raw = storage.getItem(STORAGE_KEY);
-      if (raw) store = validateImport(JSON.parse(raw));
-    } catch (e) { store = emptyStore(); }
+    var loaded = loadStoreFrom(storage);
+    store = loaded.store;
+    if (loaded.error) {
+      corruptWarning = 'Saved data could not be read (' + loaded.error.message + '). ' +
+        (loaded.corruptKey
+          ? 'The original was kept under "' + loaded.corruptKey + '" in this browser — nothing was overwritten.'
+          : 'It could not be quarantined.');
+      if (typeof console !== 'undefined' && console.warn) console.warn(corruptWarning, loaded.error);
+      toast(corruptWarning);
+    }
   }
   function saveStore() {
-    try { storage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch (e) { /* quota: keep the in-memory copy */ }
+    try {
+      storage.setItem(STORAGE_KEY, JSON.stringify(store));
+      quotaWarned = false;
+      return true;
+    } catch (e) {
+      /* Quota/blocked storage: warn once per failure streak instead
+       * of silently losing the save on reload. The in-memory copy
+       * keeps working; a later successful save re-arms the warning. */
+      if (!quotaWarned) {
+        quotaWarned = true;
+        var msg = 'Could not save — browser storage is full or blocked. Changes are only in memory until a save succeeds; export a backup.';
+        if (typeof console !== 'undefined' && console.warn) console.warn(msg, e);
+        toast(msg);
+      }
+      return false;
+    }
   }
 
   function el(id) { return document.getElementById(id); }
@@ -586,6 +665,18 @@ if (typeof document !== 'undefined') {
   }
 
   function fillFilters() {
+    /* Keep/restore every select's value across the rebuild (the
+     * pattern the sibling apps use), so filtering by one bike/type
+     * survives an add/edit/delete re-render. A select with no options
+     * yet is on first fill: leave it on its first option instead of
+     * "restoring" the empty string, which is also the real General
+     * choice once options exist. */
+    var ids = ['docs-bike', 'summary-bike', 'd-bike', 'export-bike', 'docs-type'];
+    var keep = {};
+    ids.forEach(function (id) {
+      var sel = el(id);
+      if (sel && sel.options.length) keep[id] = sel.value;
+    });
     bikeOptions(el('docs-bike'), true, true);
     bikeOptions(el('summary-bike'), true, false);
     bikeOptions(el('d-bike'), false, true);
@@ -596,6 +687,12 @@ if (typeof document !== 'undefined') {
       if (types.indexOf(t) >= 0) opts += '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + '</option>';
     });
     el('docs-type').innerHTML = opts;
+    ids.forEach(function (id) {
+      if (!keep.hasOwnProperty(id)) return;
+      var sel = el(id);
+      var exists = Array.prototype.some.call(sel.options, function (o) { return o.value === keep[id]; });
+      if (exists) sel.value = keep[id];
+    });
   }
 
   function renderAll() {
@@ -781,7 +878,9 @@ if (typeof document !== 'undefined') {
     });
     el('clear-btn').addEventListener('click', function () {
       if (confirm('Delete ALL documents? The shared bike roster is not touched.')) {
+        var keepNextId = store.next_id;
         store = emptyStore();
+        if (keepNextId) store.next_id = keepNextId;
         saveStore();
         resetForm();
         renderAll();
@@ -807,7 +906,8 @@ if (typeof module !== 'undefined' && module.exports) {
     round2: round2, isDateISO: isDateISO, todayISO: todayISO, daysBetween: daysBetween,
     addDaysISO: addDaysISO, fmtMoney: fmtMoney, slugify: slugify, escapeHtml: escapeHtml,
     docStatus: docStatus, statusText: statusText,
-    emptyStore: emptyStore, validateDocFields: validateDocFields,
+    emptyStore: emptyStore, quarantineCorruptValue: quarantineCorruptValue,
+    loadStoreFrom: loadStoreFrom, validateDocFields: validateDocFields,
     nextDocId: nextDocId, addDoc: addDoc, updateDoc: updateDoc, deleteDoc: deleteDoc,
     getDoc: getDoc, hasDoc: hasDoc, filterDocs: filterDocs, typesInUse: typesInUse,
     docStats: docStats, allDocStats: allDocStats,
