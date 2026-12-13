@@ -487,8 +487,8 @@ function sampleStore() {
     { bike_key: 'b2', name: '1990 Softail — insurance', type: 'Insurance', expiry_date: addDaysISO(t, -9), renewal_cost: 132.00, notes: 'example premium only' },
     { bike_key: 'b3', name: '1947 Knucklehead — registration', type: 'Registration', expiry_date: addDaysISO(t, 120), renewal_cost: 20.50, notes: '' },
     { bike_key: 'b1', name: '1995 Fat Boy — battery warranty', type: 'Warranty', expiry_date: addDaysISO(t, 200), renewal_cost: null, notes: '' },
-    { bike_key: 'b3', name: '1947 Knucklehead — title', type: 'Title', expiry_date: null, renewal_cost: null, notes: "title in Dad's name — example record" },
-    { bike_key: '', name: 'Challenger — registration (BADNEW5)', type: 'Registration', expiry_date: addDaysISO(t, 45), renewal_cost: null, notes: 'example record — cost not entered' }
+    { bike_key: 'b3', name: '1947 Knucklehead — title', type: 'Title', expiry_date: null, renewal_cost: null, notes: "example record" },
+    { bike_key: '', name: 'Challenger — registration (example)', type: 'Registration', expiry_date: addDaysISO(t, 45), renewal_cost: null, notes: 'example record — cost not entered' }
   ];
   rows.forEach(function (r) { addDoc(s, r); });
   return s;
