@@ -1,13 +1,13 @@
 /* Documents & Renewals service worker — app-shell cache so the
  * file works offline in the garage. Version the cache name on release. */
 var CACHE_PREFIX = 'documents-renewals-';
-var CACHE = CACHE_PREFIX + 'v13';
+var CACHE = CACHE_PREFIX + 'v14';
 var ASSETS = [
   './bike-families.js',
   './bike-art.js',
   './bike-picker.js',
   './polish.css', './polish.js', './bike-hero.js',
-  './', './index.html', './styles.css', './app.js',
+  './', './styles.css', './app.js',
   './sw-update.js', './bike-profile.js',
   './manifest.webmanifest',
   './assets/hero-documents-renewals.svg',
@@ -43,7 +43,9 @@ self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then(function (cached) {
-      return cached || fetch(event.request);
+      return cached || fetch(event.request).catch(function () {
+        return event.request.mode === 'navigate' ? caches.match('./', { ignoreSearch: true }) : Response.error();
+      });
     })
   );
 });
