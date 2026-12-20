@@ -5,17 +5,16 @@
  * No build step, no dependencies, no account, no server. Documents
  * live in this device's localStorage and move as one plain JSON file.
  *
- * Bikes live in the SHARED Pocket Garage roster (the "pocket-garage-
- * bikes" key, via the vendored bike-profile.js — the same b1/b2/b3
- * roster the other apps use). This app never invents a second bike
- * model: a document points at a roster key, or at "" for a general
- * document that belongs to no bike in particular (the Challenger,
- * household papers — the rider names the vehicle in the document
- * title or notes; this app holds no vehicle roster of its own).
- * Add a bike here and it is added to the shared roster; there is no
- * delete-bike here in v1 — roster management belongs to the landing
- * dashboard (Phase 2), so a bike you mistype is removed there, not
- * here.
+ * Bikes live in the Pocket Garage roster (the "pocket-garage-bikes"
+ * key, via the vendored bike-profile.js). A fresh install seeds ONE
+ * demo bike — a generic 1995 Harley-Davidson Fat Boy, labelled demo
+ * and removable; no other demo profiles, no personal specifics.
+ * This app never invents a second bike model: a document points at
+ * a roster key, or at "" for a general document that belongs to no
+ * bike in particular (a driver license, household papers).
+ * Bike-profile-first: first run picks a bike (or All bikes) and the
+ * app scopes to it; the choice is stored per app so this app works
+ * standalone.
  *
  * User-entered figures only, stated plainly wherever a number
  * appears: every date and renewal cost is one the rider typed in.
@@ -40,6 +39,8 @@
 /* ------------------------------------------------------------------ */
 var STORAGE_KEY = 'documents-renewals-v1';
 var VERSION = 1;
+/* Per-app bike choice: a roster key, 'all', or absent (first run). */
+var SELECTED_BIKE_KEY = 'documents-renewals-selected-bike';
 
 /* Due-soon window, days — the same 30 days the bike log uses for its
  * due-soon window (SOON_DAYS in bike-maintenance-log-pwa/app.js). */
@@ -472,23 +473,21 @@ function exportFilename(bikeName, ext) {
 /* ------------------------------------------------------------------ */
 /* Sample data                                                         */
 /* ------------------------------------------------------------------ */
-/* Example documents — dates are relative to today so the OVERDUE /
- * DUE SOON / CURRENT / NO EXPIRY statuses always show, whenever the
- * sample is loaded. The registration cost ($20.50) is the Arizona
- * motorcycle renewal figure from the Nov 21 registration research;
- * every other cost is an example price only. The Challenger entry is
- * an example record too — its real registration date and cost are
- * not in the app until the rider types them in. */
+/* Example documents for the demo Fat Boy — dates are relative to
+ * today so the OVERDUE / DUE SOON / CURRENT / NO EXPIRY statuses
+ * always show, whenever the sample is loaded. Every cost is an
+ * example price only; real dates and costs are not in the app
+ * until the rider types them in. */
 function sampleStore() {
   var t = todayISO();
   var s = emptyStore();
   var rows = [
-    { bike_key: 'b1', name: '1995 Fat Boy — registration', type: 'Registration', expiry_date: addDaysISO(t, 18), renewal_cost: 20.50, notes: 'AZ motorcycle renewal — example cost' },
-    { bike_key: 'b2', name: '1990 Softail — insurance', type: 'Insurance', expiry_date: addDaysISO(t, -9), renewal_cost: 132.00, notes: 'example premium only' },
-    { bike_key: 'b3', name: '1947 Knucklehead — registration', type: 'Registration', expiry_date: addDaysISO(t, 120), renewal_cost: 20.50, notes: '' },
+    { bike_key: 'b1', name: '1995 Fat Boy — registration', type: 'Registration', expiry_date: addDaysISO(t, 18), renewal_cost: 20.50, notes: 'example cost only' },
+    { bike_key: 'b1', name: '1995 Fat Boy — insurance', type: 'Insurance', expiry_date: addDaysISO(t, -9), renewal_cost: 132.00, notes: 'example premium only' },
+    { bike_key: 'b1', name: '1995 Fat Boy — state inspection', type: 'Other', expiry_date: addDaysISO(t, 120), renewal_cost: 20.50, notes: 'example record' },
     { bike_key: 'b1', name: '1995 Fat Boy — battery warranty', type: 'Warranty', expiry_date: addDaysISO(t, 200), renewal_cost: null, notes: '' },
-    { bike_key: 'b3', name: '1947 Knucklehead — title', type: 'Title', expiry_date: null, renewal_cost: null, notes: "example record" },
-    { bike_key: '', name: 'Challenger — registration (example)', type: 'Registration', expiry_date: addDaysISO(t, 45), renewal_cost: null, notes: 'example record — cost not entered' }
+    { bike_key: 'b1', name: '1995 Fat Boy — title', type: 'Title', expiry_date: null, renewal_cost: null, notes: 'example record' },
+    { bike_key: '', name: 'Driver license (example)', type: 'License', expiry_date: addDaysISO(t, 45), renewal_cost: null, notes: 'example record — cost not entered' }
   ];
   rows.forEach(function (r) { addDoc(s, r); });
   return s;
@@ -563,6 +562,100 @@ if (typeof document !== 'undefined') {
     var b = profile ? profile.getBike(key) : null;
     return b ? b.name : key;
   }
+  function bikes() {
+    if (!profile) return [];
+    try { return profile.listBikes(); } catch (e) { return []; }
+  }
+  /* --- bike-profile-first (Dec 20, 2026) ---
+   * First run starts with the bike: pick one and the app scopes to
+   * it (lists, forms, summary, per-bike export; the redundant bike
+   * dropdowns hide). "All bikes" browses everything — profile-first,
+   * never profile-locked. The choice is stored per app
+   * (SELECTED_BIKE_KEY) so this app works standalone; whether the
+   * roster itself is shared across installed apps on a phone is
+   * unverified (localStorage isolation probe still open), so no
+   * cross-app claim is made in the UI. */
+  var selectedBike = null; /* null = not chosen yet, 'all', or a roster key */
+  var pickerExpanded = false; /* chosen state collapses to one bar */
+  try { selectedBike = storage.getItem(SELECTED_BIKE_KEY); } catch (e) { selectedBike = null; }
+  function scopedKey() {
+    if (!selectedBike || selectedBike === 'all' || !profile) return null;
+    return profile.getBike(selectedBike) ? selectedBike : null;
+  }
+  function setSelectedBike(v) {
+    selectedBike = v;
+    pickerExpanded = false;
+    try { storage.setItem(SELECTED_BIKE_KEY, v); } catch (e) { /* memory only */ }
+    renderAll();
+  }
+  function isDemoBike(b) { return /\(demo\)\s*$/.test(b.name || ''); }
+  function renderPicker() {
+    var host = el('bike-choices');
+    if (!host) return;
+    if (selectedBike && selectedBike !== 'all' && !scopedKey()) selectedBike = null;
+    var key = scopedKey();
+    el('bike-picker-heading').textContent = selectedBike ? 'Your bike' : 'Start with your bike';
+    el('bike-picker-note').textContent = key
+      ? 'Showing ' + bikeName(key) + ' only. Tap All bikes to browse everything.'
+      : (selectedBike === 'all'
+        ? 'Browsing everything. Tap a bike to scope this app to it.'
+        : 'Pick your bike and this app is just for that bike. No bike of your own yet? Add yours — or browse everything.');
+    if (selectedBike && !pickerExpanded) {
+      el('bike-picker-note').textContent = key ? 'This app is set to this bike.' : 'Browsing everything.';
+      host.innerHTML = '<button type="button" class="bike-choice selected" data-change-bike="1">' +
+        escapeHtml(key ? bikeName(key) : 'All bikes — browse everything') +
+        '<span class="demo-tag">CHANGE</span></button>';
+      host.querySelector('[data-change-bike]').addEventListener('click', function () {
+        pickerExpanded = true; renderPicker();
+      });
+      return;
+    }
+    var html = '';
+    bikes().forEach(function (b) {
+      html += '<button type="button" class="bike-choice' + (key === b.key ? ' selected' : '') +
+        '" data-pick-bike="' + escapeHtml(b.key) + '" aria-pressed="' + (key === b.key) + '">' +
+        escapeHtml(b.name) + (isDemoBike(b) ? '<span class="demo-tag">DEMO</span>' : '') + '</button>';
+    });
+    html += '<button type="button" class="bike-choice' + (selectedBike === 'all' ? ' selected' : '') +
+      '" data-pick-bike="all" aria-pressed="' + (selectedBike === 'all') + '">All bikes — browse everything</button>';
+    html += '<button type="button" class="bike-choice" data-add-bike="1">Add your bike</button>';
+    host.innerHTML = html;
+    host.querySelectorAll('[data-pick-bike]').forEach(function (btn) {
+      btn.addEventListener('click', function () { setSelectedBike(btn.getAttribute('data-pick-bike')); });
+    });
+    var addBtn = host.querySelector('[data-add-bike]');
+    if (addBtn) addBtn.addEventListener('click', function () {
+      showView('bikes');
+      var n = el('bike-name'); if (n) n.focus();
+    });
+  }
+  function applyScope() {
+    var key = scopedKey();
+    var content = el('scoped-content');
+    if (content) content.style.display = selectedBike ? '' : 'none';
+    document.querySelectorAll('.bike-select-wrap').forEach(function (w) {
+      w.style.display = key ? 'none' : '';
+    });
+    return key;
+  }
+  function removeBike(key) {
+    var b = profile ? profile.getBike(key) : null;
+    if (!b) return;
+    if (!window.confirm('Remove "' + b.name + '" from your bikes? Its records in this app are NOT deleted — they stay in your backup, under the bike\u2019s key.')) return;
+    profile.removeBike(key);
+    if (selectedBike === key) {
+      selectedBike = null;
+      try { storage.removeItem(SELECTED_BIKE_KEY); } catch (e) { /* memory only */ }
+    }
+    renderAll();
+    toast('Removed ' + b.name + '.');
+  }
+  function wireRemoveButtons(host) {
+    host.querySelectorAll('[data-remove-bike]').forEach(function (btn) {
+      btn.addEventListener('click', function () { removeBike(btn.getAttribute('data-remove-bike')); });
+    });
+  }
+
 
   function bikeOptions(select, includeAll, includeGeneral) {
     var bikes = profile ? profile.listBikes() : [];
@@ -593,7 +686,7 @@ if (typeof document !== 'undefined') {
     var docs = filterDocs(store, filters);
     var list = el('docs-list');
     if (!docs.length) {
-      list.innerHTML = '<p class="muted">No documents match — add one below, or load the example data from the Data tab to see how it looks.</p>';
+      list.innerHTML = '<p class="muted">No documents match' + (scopedKey() ? ' for ' + escapeHtml(bikeName(scopedKey())) : '') + ' — add one below, or load the example data from the Backup tab to see how it looks.</p>';
       return;
     }
     var html = '';
@@ -651,10 +744,12 @@ if (typeof document !== 'undefined') {
       var n = store.documents.filter(function (d) { return d.bike_key === b.key; }).length;
       html += '<li><strong>' + escapeHtml(b.name) + '</strong>' +
         (b.year ? ' (' + escapeHtml(String(b.year)) + ')' : '') +
-        ' — ' + n + ' document' + (n === 1 ? '' : 's') + '</li>';
+        ' — ' + n + ' document' + (n === 1 ? '' : 's') +
+        '<button type="button" class="mini danger" data-remove-bike="' + escapeHtml(b.key) + '">Remove</button></li>';
     });
     html += '</ul>';
     el('bikes-list').innerHTML = html;
+    wireRemoveButtons(el('bikes-list'));
   }
 
   function renderData() {
@@ -697,6 +792,18 @@ if (typeof document !== 'undefined') {
 
   function renderAll() {
     fillFilters();
+    renderPicker();
+    var key = applyScope();
+    el('docs-filter-summary').textContent = key ? 'Filter by type or status' : 'Filter by bike, type, or status';
+    if (key) {
+      el('docs-bike').value = key;
+      if (!editingId) el('d-bike').value = key;
+      el('summary-bike').value = key;
+      el('export-bike').value = key;
+    } else if (selectedBike === 'all') {
+      el('docs-bike').value = 'all';
+      el('summary-bike').value = 'all';
+    }
     renderDocs();
     renderSummary();
     renderBikes();
@@ -719,6 +826,8 @@ if (typeof document !== 'undefined') {
     el('form-heading').textContent = 'Add a document';
     el('doc-submit').textContent = 'Add document';
     el('doc-cancel').style.display = 'none';
+    var key = applyScope();
+    if (key) el('d-bike').value = key;
   }
 
   function startEdit(id) {
@@ -732,6 +841,9 @@ if (typeof document !== 'undefined') {
     el('d-cost').value = d.renewal_cost === null ? '' : d.renewal_cost;
     el('d-notes').value = d.notes || '';
     el('form-heading').textContent = 'Edit document';
+    document.querySelectorAll('.bike-select-wrap').forEach(function (w) { w.style.display = ''; });
+    var moreOpts = document.querySelector('#doc-form details.more');
+    if (moreOpts) moreOpts.open = true; /* editing: show every field */
     el('doc-submit').textContent = 'Save changes';
     el('doc-cancel').style.display = '';
     el('form-heading').scrollIntoView();
@@ -785,7 +897,7 @@ if (typeof document !== 'undefined') {
 
     el('bike-form').addEventListener('submit', function (e) {
       e.preventDefault();
-      if (!profile) { alert('The shared bike roster is not available in this browser.'); return; }
+      if (!profile) { alert('The bike roster is not available in this browser.'); return; }
       var year = el('bike-year').value.trim();
       var key = profile.addBike({
         name: el('bike-name').value.trim(),
@@ -793,10 +905,10 @@ if (typeof document !== 'undefined') {
         model: el('bike-model').value.trim(),
         notes: el('bike-notes').value.trim()
       });
-      saveStore();
-      renderAll();
       el('bike-form').reset();
-      toast('Added bike ' + key);
+      setSelectedBike(key);
+      showView('docs');
+      toast('Bike added — documents are set to your new bike.');
     });
 
     el('export-btn').addEventListener('click', function () {
@@ -877,7 +989,7 @@ if (typeof document !== 'undefined') {
       toast(added ? 'Loaded ' + added + ' example documents' : 'Example documents already here');
     });
     el('clear-btn').addEventListener('click', function () {
-      if (confirm('Delete ALL documents? The shared bike roster is not touched.')) {
+      if (confirm('Delete ALL documents? Your bike roster is not touched.')) {
         var keepNextId = store.next_id;
         store = emptyStore();
         if (keepNextId) store.next_id = keepNextId;
@@ -901,8 +1013,10 @@ if (typeof document !== 'undefined') {
 
 /* Node exports for test.js. */
 if (typeof module !== 'undefined' && module.exports) {
+  var BikeProfileModule = null;
+  try { BikeProfileModule = require('./bike-profile.js'); } catch (e) { BikeProfileModule = null; }
   module.exports = {
-    STORAGE_KEY: STORAGE_KEY, VERSION: VERSION, SOON_DAYS: SOON_DAYS, TYPES: TYPES,
+    STORAGE_KEY: STORAGE_KEY, VERSION: VERSION, SELECTED_BIKE_KEY: SELECTED_BIKE_KEY, SOON_DAYS: SOON_DAYS, TYPES: TYPES,
     round2: round2, isDateISO: isDateISO, todayISO: todayISO, daysBetween: daysBetween,
     addDaysISO: addDaysISO, fmtMoney: fmtMoney, slugify: slugify, escapeHtml: escapeHtml,
     docStatus: docStatus, statusText: statusText,
@@ -912,6 +1026,7 @@ if (typeof module !== 'undefined' && module.exports) {
     getDoc: getDoc, hasDoc: hasDoc, filterDocs: filterDocs, typesInUse: typesInUse,
     docStats: docStats, allDocStats: allDocStats,
     validateImport: validateImport, bikeDocsExport: bikeDocsExport, bikeDocsText: bikeDocsText,
-    exportFilename: exportFilename, sampleStore: sampleStore
+    exportFilename: exportFilename, sampleStore: sampleStore,
+    BikeProfile: BikeProfileModule
   };
 }

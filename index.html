@@ -8,9 +8,7 @@
 <meta name="theme-color" content="#070709">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@400;500;600;700&family=UnifrakturCook:wght@700&display=swap" rel="stylesheet">
+<!-- Fonts are self-hosted (embedded @font-face data URIs in styles.css, precached with it by sw.js): no Google Fonts request, the 1990 look works offline. -->
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -24,27 +22,36 @@
 <main>
   <!-- DOCUMENTS -->
   <section id="view-docs" class="view active">
-    <p class="muted">Status rule: <strong>overdue</strong> is past its date, <strong>due soon</strong> is within 30 days, <strong>current</strong> is further out, and <strong>no expiry</strong> is paper that has no renewal date. Worst first.</p>
-    <div class="grid">
-      <label>Bike
-        <select id="docs-bike"></select>
-      </label>
-      <label>Type
-        <select id="docs-type"></select>
-      </label>
-      <label>Status
-        <select id="docs-status">
-          <option value="all">All statuses</option>
-          <option value="overdue">Overdue</option>
-          <option value="due-soon">Due soon</option>
-          <option value="current">Current</option>
-          <option value="no-expiry">No expiry</option>
-        </select>
-      </label>
+    <div class="card bike-picker" id="bike-picker">
+      <h2 id="bike-picker-heading">Start with your bike</h2>
+      <p class="muted" id="bike-picker-note">Pick your bike and this app is just for that bike. No bike of your own yet? Add yours — or browse everything.</p>
+      <div class="bike-choices" id="bike-choices"></div>
     </div>
-    <label>Search
+    <div id="scoped-content">
+    <label>Search your documents
       <input type="text" id="docs-search" placeholder="name or notes — e.g. registration">
     </label>
+    <details class="more">
+      <summary id="docs-filter-summary">Filter by bike, type, or status</summary>
+      <div class="grid">
+        <label class="bike-select-wrap">Bike
+          <select id="docs-bike"></select>
+        </label>
+        <label>Type
+          <select id="docs-type"></select>
+        </label>
+        <label>Status
+          <select id="docs-status">
+            <option value="all">All statuses</option>
+            <option value="overdue">Overdue</option>
+            <option value="due-soon">Due soon</option>
+            <option value="current">Current</option>
+            <option value="no-expiry">No expiry</option>
+          </select>
+        </label>
+      </div>
+      <p class="muted">Status rule: <strong>overdue</strong> is past its date, <strong>due soon</strong> is within 30 days, <strong>current</strong> is further out, and <strong>no expiry</strong> is paper that has no renewal date. Worst first.</p>
+    </details>
     <div id="docs-list"></div>
 
     <h2 id="form-heading">Add a document</h2>
@@ -59,22 +66,26 @@
           <option>Title</option>
           <option>Other</option>
         </select></label>
-        <label>Bike<select id="d-bike"></select></label>
+        <label class="bike-select-wrap">Bike<select id="d-bike"></select></label>
         <label>Expiry / renewal date (optional)<input type="date" id="d-expiry"></label>
-        <label>Renewal cost, $ (optional)<input type="number" id="d-cost" inputmode="decimal" min="0" step="0.01" placeholder="e.g. 20.50"></label>
       </div>
-      <label>Notes<textarea id="d-notes" rows="2" placeholder="e.g. plate ABC123, renew at AZ MVD Now"></textarea></label>
-      <p class="muted">Name is all it takes — the rest is optional. Leave the date blank for paper with no expiry (a title, a bill of sale): it is kept on file as "No expiry" and the app never invents a renewal date for it. A renewal cost left blank means unknown, not $0.</p>
+      <details class="more">
+        <summary>More details — renewal cost, notes</summary>
+        <label>Renewal cost, $ (optional)<input type="number" id="d-cost" inputmode="decimal" min="0" step="0.01" placeholder="e.g. 20.50"></label>
+        <label>Notes<textarea id="d-notes" rows="2" placeholder="e.g. renew at the DMV, keep the receipt"></textarea></label>
+        <p class="muted">Name is all it takes — the rest is optional. Leave the date blank for paper with no expiry (a title, a bill of sale): it is kept on file as "No expiry" and the app never invents a renewal date for it. A renewal cost left blank means unknown, not $0.</p>
+      </details>
       <button type="submit" class="primary" id="doc-submit">Add document</button>
       <button type="button" class="secondary" id="doc-cancel" style="display:none">Cancel edit</button>
     </form>
+    </div>
   </section>
 
   <!-- SUMMARY -->
   <section id="view-summary" class="view">
     <h2>Summary</h2>
     <p class="muted">Counts by status and the renewal costs you entered. A document with no cost entered has no cost in the totals — the summary counts it as unpriced instead of guessing a price.</p>
-    <label>Bike
+    <label class="bike-select-wrap">Bike
       <select id="summary-bike"></select>
     </label>
     <div id="summary-cards"></div>
@@ -83,7 +94,7 @@
   <!-- BIKES -->
   <section id="view-bikes" class="view">
     <h2>Bikes</h2>
-    <p class="muted">Bikes live in the shared Pocket Garage roster — the same b1/b2/b3 list the other apps use. Add a bike here and it is added to that roster for every app. There is no delete-bike here: roster management belongs to the landing dashboard, so a mistyped bike is removed there, not here.</p>
+    <p class="muted">Your bikes live in the Pocket Garage roster on this device. A fresh install starts with one demo bike — a 1995 Harley-Davidson Fat Boy — so you can see how it works. Remove the demo and add your own. Removing a bike does not delete its records; they stay in your backup under the bike&rsquo;s key.</p>
     <div id="bikes-list"></div>
 
     <h3>Add a bike</h3>
@@ -106,30 +117,34 @@
     <div class="card">
       <h3>Export</h3>
       <p class="muted">The backup is the whole file — every bike, every document. The per-bike export below is one bike's documents, as JSON or readable plain text.</p>
-      <button id="export-btn" class="primary">Download JSON backup</button>
-      <button id="copy-export-btn" class="secondary">Copy JSON to clipboard</button>
+      <button id="export-btn" class="primary">Download backup</button>
+      <details class="more">
+        <summary>More ways to export</summary>
+        <button id="copy-export-btn" class="secondary">Copy JSON to clipboard</button>
+      </details>
     </div>
-    <div class="card">
-      <h3>Export one bike</h3>
+    <details class="more card">
+      <summary>Export one bike only</summary>
       <label>Bike<select id="export-bike"></select></label>
       <button id="export-json-btn" class="primary">Download JSON (this bike)</button>
       <button id="export-text-btn" class="secondary">Download text (this bike)</button>
       <button id="copy-text-btn" class="secondary">Copy text</button>
-    </div>
+    </details>
     <div class="card">
       <h3>Import</h3>
-      <p class="muted">Import replaces the current file. Export first if you want to keep it. Documents pointing at a bike the shared roster doesn't have yet still load — they show under their roster key until that bike is added.</p>
+      <p class="muted">Import replaces the current file. Export first if you want to keep it. Documents pointing at a bike your roster doesn't have yet still load — they show under their roster key until that bike is added.</p>
       <label>From file<input type="file" id="import-file" accept=".json,application/json"></label>
       <label>Or paste JSON<textarea id="import-text" rows="4"></textarea></label>
       <button id="import-btn" class="primary">Import documents</button>
     </div>
-    <div class="card">
+    <details class="more card">
+      <summary>Example data &amp; delete</summary>
       <h3>Try it out</h3>
-      <p class="muted">Loads example documents so you can see the overdue, due-soon, current, and no-expiry statuses, and what an unpriced document does to the totals — before entering your own papers. The example dates are relative to today, and the example costs are example costs only.</p>
+      <p class="muted">Loads example documents for the demo Fat Boy so you can see the overdue, due-soon, current, and no-expiry statuses, and what an unpriced document does to the totals — before entering your own papers. The example dates are relative to today, and the example costs are example costs only.</p>
       <button id="sample-btn" class="secondary">Load example data</button>
       <button id="clear-btn" class="danger">Delete all documents</button>
-      <p class="muted">Delete clears this app's documents only. The shared bike roster is not touched.</p>
-    </div>
+      <p class="muted">Delete clears this app's documents only. Your bike roster is not touched.</p>
+    </details>
   </section>
 </main>
 
@@ -137,7 +152,7 @@
   <button class="navbtn active" data-view="docs">Documents</button>
   <button class="navbtn" data-view="summary">Summary</button>
   <button class="navbtn" data-view="bikes">Bikes</button>
-  <button class="navbtn" data-view="data">Data</button>
+  <button class="navbtn" data-view="data">Backup</button>
 </nav>
 
 <div id="toast" class="toast" role="status"></div>
@@ -151,5 +166,6 @@
     });
   }
 </script>
+<footer><p class="disclaimer">Independent project. Not affiliated with or endorsed by Harley-Davidson, S&S Cycle, Keihin, or Clymer. All trademarks belong to their owners.</p></footer>
 </body>
 </html>
