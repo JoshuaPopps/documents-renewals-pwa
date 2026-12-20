@@ -1,7 +1,7 @@
 /* Documents & Renewals service worker — app-shell cache so the
  * file works offline in the garage. Version the cache name on release. */
 var CACHE_PREFIX = 'documents-renewals-';
-var CACHE = CACHE_PREFIX + 'v12';
+var CACHE = CACHE_PREFIX + 'v13';
 var ASSETS = [
   './bike-families.js',
   './bike-art.js',
